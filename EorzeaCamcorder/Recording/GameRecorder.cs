@@ -3,13 +3,20 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Kernel;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
+using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
+
 
 namespace EorzeaCamcorder.Recording;
 
@@ -24,6 +31,7 @@ public class GameRecorder : IDisposable
     private int _targetFps = 60;
 
     public IDalamudTextureWrap? PreviewTexture { get; private set; }
+    public IDalamudTextureWrap? MaskTexture { get; private set; }
     public bool IsEngineRunning { get; private set; } = false;
     public bool IsRecording { get; private set; } = false;
     public bool IsReplayBufferRunning { get; private set; } = false;
@@ -80,6 +88,7 @@ public class GameRecorder : IDisposable
             _cancellationTokenSource = new CancellationTokenSource();
             
             _frameQueue = new BlockingCollection<CapturedFrame>(boundedCapacity: _targetFps * 2);
+            
             _audioQueue = new BlockingCollection<byte[]>();
             
             var viewportId = ImGui.GetMainViewport().ID;
@@ -90,6 +99,7 @@ public class GameRecorder : IDisposable
                 _audioRecorder, _broadcastStream, OnRecordingError));
 
             Task.Run(async () => await CreateTextureWrap(_cancellationTokenSource.Token, viewportId));
+            Task.Run(async () => await CreateMaskTextureWrap(_cancellationTokenSource.Token, viewportId));
         }
         catch (Exception ex)
         {
@@ -282,13 +292,15 @@ public class GameRecorder : IDisposable
     var queueRef = _frameQueue;
     var textureRef = PreviewTexture;
 
-    if (textureRef == null || queueRef == null || queueRef.IsAddingCompleted) return;
+    if (textureRef == null || queueRef == null || queueRef.IsAddingCompleted || MaskTexture == null) return;
 
     _isCapturing = true;
 
     try
     {
         var result = await TextureReadback.GetRawImageAsync(textureRef, leaveWrapOpen: true);
+        var mask = MaskTexture;
+        var maskResult = await TextureReadback.GetRawImageAsync(mask, leaveWrapOpen: true);
 
         if (queueRef.IsAddingCompleted || result.RawData == null) return;
 
@@ -304,8 +316,7 @@ public class GameRecorder : IDisposable
 
         int stride = width * 4;
         byte[] rawBuffer = System.Buffers.ArrayPool<byte>.Shared.Rent(stride * height);
-        var srcSpan = MemoryMarshal.Cast<byte, uint>(rawSource.AsSpan());
-        var dstSpan = MemoryMarshal.Cast<byte, uint>(rawBuffer.AsSpan());
+
 
         int pitchInUints = pitch / 4;
         int strideInUints = width; 
@@ -313,13 +324,20 @@ public class GameRecorder : IDisposable
         for (int y = 0; y < height; y++)
         {
             int srcRowStart = y * pitchInUints;
-            int dstRowStart = y * strideInUints; 
+            int dstRowStart = y * strideInUints;
 
-            for (int x = 0; x < width; x++)
+            Parallel.For(0, width, (x, state) =>
             {
+                var srcSpan = MemoryMarshal.Cast<byte, uint>(rawSource.AsSpan());
+                var maskSpan = MemoryMarshal.Cast<byte, Half>(maskResult.RawData.AsSpan());
+                var dstSpan = MemoryMarshal.Cast<byte, uint>(rawBuffer.AsSpan());
                 uint pixel = srcSpan[srcRowStart + x];
-                dstSpan[dstRowStart + x] = (pixel & 0xFF00FF00) | ((pixel & 0x00FF0000) >> 16) | ((pixel & 0x000000FF) << 16);
-            }
+                var f = (float)maskSpan[((srcRowStart + x) * 4) + 3];
+                uint alpha = (f >= 1.0 ? 255 : (f <= 0.0 ? 0 : (uint)float.Floor(f * 256.0f)));
+
+                dstSpan[dstRowStart + x] = ((uint)alpha << 24) | (pixel & 0xFF00FF00) |
+                                           ((pixel & 0x00FF0000) >> 16) | ((pixel & 0x000000FF) << 16);
+            });
         }
 
         var frame = new CapturedFrame { Data = rawBuffer, RepeatCount = repeatCount, Width = width, Height = height };
@@ -354,15 +372,38 @@ public class GameRecorder : IDisposable
     }
 }
 
+    
+    private async Task CreateMaskTextureWrap(CancellationToken token, uint viewportId)
+    {
+        try
+        {
+            var w = new DalamudTextureWrapWrapper();
+            unsafe
+            {
+                var buffer = RenderTargetManager.Instance()->GBuffers[3].Value;
+                w.Handle = new ImTextureID((nint)buffer->D3D11ShaderResourceView);
+                w.Height = (int)buffer->ActualHeight;
+                w.Width = (int)buffer->ActualWidth;
+            
+            }
+
+            MaskTexture = w;
+
+        }
+        catch { }
+    }
+
     private async Task CreateTextureWrap(CancellationToken token, uint viewportId)
     {
         try
         {
             var textureArguments = new ImGuiViewportTextureArgs() { AutoUpdate = true, KeepTransparency = false, TakeBeforeImGuiRender = true, ViewportId = viewportId };
-            PreviewTexture = await TextureProvider.CreateFromImGuiViewportAsync(textureArguments, cancellationToken: token);
+                PreviewTexture = await TextureProvider.CreateFromImGuiViewportAsync(textureArguments, cancellationToken: token);
         }
         catch { }
     }
+    
+    
     
     public void RecoverOrphanedFiles()
     {

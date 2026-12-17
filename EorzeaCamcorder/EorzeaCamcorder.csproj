@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="FFMpegCore.Extensions.Downloader" Version="5.0.0" />
+    <PackageReference Include="Microsoft.Direct3D.D3D12" Version="1.621.0" />
     <PackageReference Include="TerraFX.Interop.Windows" Version="10.0.26100.6" />
   </ItemGroup>
 </Project>

@@ -41,7 +41,7 @@ public class ConfigWindow : Window, IDisposable
                 config.OutputDirectory = outDir;
             }
 
-            string[] formats = { "mp4", "mkv" };
+            string[] formats = { "mp4", "mkv", "mov" };
             int currentFormatIdx = Array.IndexOf(formats, config.OutputFormat);
             if (currentFormatIdx == -1) currentFormatIdx = 0; // fallback to mp4
 

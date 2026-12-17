@@ -23,7 +23,7 @@ public class Configuration : IPluginConfiguration
     public int TargetFps { get; set; } = 60;
     public int VideoBitrateKbps { get; set; } = 8000;
     public int ResolutionHeight { get; set; } = 0;
-    public string OutputFormat { get; set; } = "mp4";
+    public string OutputFormat { get; set; } = "mov";
     public EncoderType SelectedVideoEncoder { get; set; } = EncoderType.SoftwareH264;
     public bool AllowIpc { get; set; } = false;
     public int ReplayBufferSeconds { get; set; } = 30;

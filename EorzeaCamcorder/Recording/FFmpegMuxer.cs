@@ -23,8 +23,17 @@ public static class FFmpegMuxer
             .WithVideoCodec(GetCodec())
             .WithAudioCodec(AudioCodec.Aac)
             .WithCustomArgument($"-b:v {Config.VideoBitrateKbps}k")
-            .WithCustomArgument("-pix_fmt yuv420p")
             .WithCustomArgument($"-g {Config.TargetFps}");
+
+        if (Config.SelectedVideoEncoder == EncoderType.Prores)
+        {
+            options.WithCustomArgument("-pix_fmt yuva444p10le")
+                .WithCustomArgument("-profile:v 4");
+        }
+        else
+        {
+            options.WithCustomArgument("-pix_fmt yuv420p");
+        }
 
         if (Config.ResolutionHeight > 0)
         {
