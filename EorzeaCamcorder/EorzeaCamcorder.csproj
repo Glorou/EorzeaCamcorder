@@ -13,4 +13,12 @@
     <PackageReference Include="Microsoft.Direct3D.D3D12" Version="1.621.0" />
     <PackageReference Include="TerraFX.Interop.Windows" Version="10.0.26100.6" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ClCompile Include="Recording\compute.hlsl" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Recording\compute.dxbc" />
+  </ItemGroup>
 </Project>

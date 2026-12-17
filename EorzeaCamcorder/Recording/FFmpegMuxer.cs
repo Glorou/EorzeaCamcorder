@@ -7,6 +7,8 @@ using Dalamud.Plugin.Services;
 using FFMpegCore;
 using FFMpegCore.Enums;
 using FFMpegCore.Pipes;
+using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
 
 namespace EorzeaCamcorder.Recording;
 
@@ -192,7 +194,7 @@ public static class FFmpegMuxer
             int stride = width * 4;
             int frameSize = stride * height;
 
-            byte[] rawData = System.Buffers.ArrayPool<byte>.Shared.Rent(frameSize);
+            ComPtr<ID3D11Texture2D>[] rawData = new ComPtr<ID3D11Texture2D>[3];
         
             Array.Clear(rawData, 0, rawData.Length);
 
